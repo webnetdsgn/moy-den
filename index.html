@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Мой день">
+<title>Мой день</title>
+<meta name="claude:search" content="Личный планировщик дня и заметки на русском. План по часам с галочками, расписание по анкете без ИИ, огонёк-стрик за выполненные дни. Daily planner, notes, habit streak.">
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#000;--text:#fff;--muted:#9a9a9a;--line:#2a2a2a;--accent:#fff;--soft:#1c1c1c;--ok:#fff;--warn:#fff;--shadow:none}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px 14px calc(104px + env(safe-area-inset-bottom))}
+h1{font-size:24px;margin:2px 4px 12px}
+h2{font-size:17px;margin:0 0 10px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:13px;padding:10px 15px;min-height:44px;transition:transform .12s,background .2s,box-shadow .2s}
+button:active{transform:scale(.95)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
+button.wide{width:100%}
+input,select,textarea{font-size:16px;background:#000;border:1px solid var(--line);border-radius:12px;padding:10px 11px;max-width:100%}
+textarea{width:100%;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+input[type=checkbox]{width:26px;height:26px;accent-color:var(--accent);flex:none;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:14px}
+.warn{color:var(--warn);font-size:14px;margin:8px 0 0;padding-left:10px;border-left:2px solid #fff}
+
+.hero{display:flex;gap:14px;align-items:center}
+.flame{width:132px;height:160px;flex:none;overflow:visible;transform-origin:50% 100%}
+.flame path{transform-box:fill-box;transform-origin:50% 100%}
+.flame .f1{animation:flick 1.9s ease-in-out infinite}
+.flame .f2{animation:flick 1.3s ease-in-out infinite reverse}
+.flame .f3{animation:flick .9s ease-in-out infinite}
+.hero.off .flame{filter:grayscale(1) opacity(.4)}
+.hero.off .flame path{animation:none}
+.hero.boom .flame{animation:boom .8s cubic-bezier(.3,1.6,.5,1)}
+@keyframes flick{0%,100%{transform:scale(1,1) skewX(0)}35%{transform:scale(.95,1.07) skewX(2deg)}70%{transform:scale(1.04,.95) skewX(-2deg)}}
+@keyframes boom{40%{transform:scale(1.28)}}
+.num{font-size:64px;font-weight:800;line-height:1;color:#fff}
+.hero.off .num{color:var(--muted)}
+.week{display:flex;gap:5px;margin-top:10px}
+.week span{width:22px;height:22px;border-radius:50%;background:#000;border:1px solid var(--line);font-size:10px;display:grid;place-items:center;color:var(--muted)}
+.week span.on{background:#fff;border-color:#fff;color:#000;font-weight:700}
+
+.datebar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.bar{height:10px;background:var(--soft);border-radius:9px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:9px;transition:width .5s cubic-bezier(.3,1,.4,1),background .3s}
+.bar.done i{background:var(--ok)}
+ul{list-style:none;margin:0;padding:0}
+#items{margin-bottom:12px}
+.item{display:flex;gap:10px;align-items:center;padding:10px 6px 10px 14px;margin-bottom:8px;border-radius:16px;background:var(--c);border-left:7px solid var(--b);transition:opacity .3s}
+.item.new{animation:in .4s both}
+.item.checked{opacity:.6}
+.item .body{flex:1;min-width:0;overflow-wrap:anywhere}
+.item .time{display:block;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.item .text{font-weight:600}
+.item.checked .text{text-decoration:line-through}
+.item input:checked{animation:pop .35s}
+.icon{border:0;background:none;padding:0;min-width:36px;color:var(--muted)}
+@keyframes in{from{opacity:0;transform:translateY(10px)}}
+@keyframes pop{50%{transform:scale(1.35)}}
+section:not([hidden]),form#setup:not([hidden]){animation:in .3s}
+
+.field{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}
+.tp{display:inline-flex;align-items:center;gap:4px}
+.tp select{padding:9px 8px;min-width:64px;text-align:center}
+.days{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.days button{padding:8px 0;min-width:44px}
+.days button[aria-pressed="true"]{background:#fff;border-color:#fff;color:#000}
+label.check{display:flex;gap:10px;align-items:center;font-weight:600}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+#editor textarea{min-height:45vh}
+.note{width:100%;text-align:left;margin-bottom:8px;box-shadow:var(--shadow);background:var(--c);border-color:transparent}
+.note b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#status{min-height:0;text-align:center;margin-bottom:8px}
+#status:empty{display:none}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #0003;border-top-color:#000;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom));background:#fff;color:#000;border-radius:14px;padding:6px 8px 6px 16px;display:flex;gap:12px;align-items:center;white-space:nowrap;animation:fade .25s;z-index:3}
+#toast button{background:none;border:0;color:#000;text-decoration:underline;font-weight:700}
+@keyframes fade{from{opacity:0}}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));width:min(532px,calc(100% - 20px));display:flex;gap:4px;background:rgba(0,0,0,.95);border:1px solid var(--line);border-radius:20px;padding:6px;z-index:2}
+nav button{flex:1;border:0;background:none;padding:6px 0}
+nav button[aria-selected="true"]{background:#fff;color:#000;font-weight:700}
+[hidden]{display:none!important}
+@media (max-width:380px){.flame{width:104px;height:128px}.num{font-size:52px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Мой день</h1>
+  <div class="card hero off" id="hero">
+    <svg class="flame" viewBox="0 0 100 125" aria-hidden="true"><path class="f1" fill="#ffffff" d="M52 2C58 28 90 42 90 80c0 25-18 42-40 42S10 106 10 82c0-18 10-30 20-40 0 11 4 18 11 21C36 40 42 18 52 2Z"/><path class="f2" fill="#000000" d="M53 40c3 19 23 30 23 50 0 18-11 30-26 30S24 108 24 92c0-13 7-21 14-28 1 8 4 13 9 15-3-15 0-27 6-39Z"/><path class="f3" fill="#ffffff" d="M50 74c3 13 15 19 15 32 0 9-6 15-15 15s-15-6-15-15c0-12 12-18 15-32Z"/></svg>
+    <div>
+      <div class="num" id="streakN">0</div>
+      <div class="muted" id="streakText">дней подряд</div>
+      <div class="week" id="week"></div>
+    </div>
+  </div>
+  <div id="status" class="muted">Загрузка…</div>
+
+  <fieldset id="app" disabled>
+  <section id="today">
+    <div class="card">
+      <h2>Что нужно сделать?</h2>
+      <textarea id="brain" rows="3" maxlength="2000" placeholder="Например: зал в 18:00 на час, дописать проект 2 часа, позвонить маме, купить продукты вечером"></textarea>
+      <button class="primary wide" id="smart" style="margin-top:8px">Распределить за меня</button>
+      <div class="muted" id="aiHint" style="margin-top:8px"></div>
+      <div id="warnings"></div>
+    </div>
+    <div class="card">
+      <div class="datebar">
+        <button id="prev" aria-label="Предыдущий день">‹</button>
+        <h2 id="dateTitle" style="margin:0;text-align:center"></h2>
+        <button id="next" aria-label="Следующий день">›</button>
+      </div>
+      <div class="bar" id="bar"><i></i></div>
+      <div class="muted" id="progress"></div>
+    </div>
+    <ul id="items"></ul>
+    <p class="muted" id="emptyDay" style="text-align:center">Плана пока нет. Напиши дела выше, и они встанут по времени.</p>
+    <button class="wide" id="gen" style="margin-bottom:12px">Только режим из анкеты</button>
+    <form class="card" id="addForm">
+      <h2 id="addTitle">Добавить дело вручную</h2>
+      <input id="addText" required maxlength="200" placeholder="Что сделать" style="width:100%">
+      <div class="field"><span>Начало</span><span class="tp" id="addTime"></span></div>
+      <div class="field"><span>Конец</span><span class="tp" id="addEnd"></span></div>
+      <p class="warn" id="addError"></p>
+      <div class="row">
+        <button class="primary" id="addBtn" style="flex:1">Добавить</button>
+        <button type="button" id="addCancel" hidden>Отмена</button>
+      </div>
+    </form>
+  </section>
+
+  <form id="setup" hidden>
+    <div class="card">
+      <h2>Во сколько встаёшь и ложишься?</h2>
+      <div class="row">Подъём <span class="tp" id="wake"></span> Отбой <span class="tp" id="sleep"></span></div>
+      <div class="row" style="margin-top:10px">Дорога в одну сторону, минут <input type="number" id="road" min="0" max="240" step="5" style="width:90px"></div>
+    </div>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="studyOn"> Есть учёба</label>
+      <div id="studyBox">
+        <div class="days" id="studyDays"></div>
+        <div class="row">с <span class="tp" id="studyFrom"></span> до <span class="tp" id="studyTo"></span></div>
+        <div class="row" style="margin-top:8px">Домашка в учебный день, часов <input type="number" id="hw" min="0" max="8" step="0.5" style="width:80px"></div>
+      </div>
+    </div>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="workOn"> Есть работа</label>
+      <div id="workBox">
+        <div class="days" id="workDays"></div>
+        <div class="row">с <span class="tp" id="workFrom"></span> до <span class="tp" id="workTo"></span></div>
+      </div>
+    </div>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="projOn"> Есть личные проекты</label>
+      <div id="projBox">
+        <div class="row" style="margin-top:8px">Часов в день <input type="number" id="projH" min="0.5" max="8" step="0.5" style="width:80px"></div>
+        <div class="row" style="margin-top:8px">Когда удобнее
+          <select id="projWhen"><option value="am">утром</option><option value="pm">вечером</option><option value="any">как получится</option></select>
+        </div>
+      </div>
+    </div>
+    <button class="primary wide" style="margin-bottom:12px">Сохранить анкету</button>
+    <div class="card" id="keyCard">
+      <h2>Gemini</h2>
+      <p class="muted">Ключ берётся на aistudio.google.com/apikey. Он хранится только в этом браузере.</p>
+      <input type="password" id="apiKey" placeholder="Вставь API-ключ" autocomplete="off" style="width:100%">
+      <div class="row" style="margin-top:8px"><button type="button" id="saveKey">Сохранить ключ</button><button type="button" id="dropKey">Удалить ключ</button></div>
+      <p class="muted" id="keyState"></p>
+    </div>
+    <div class="card">
+      <h2>Перенос записей</h2>
+      <p class="muted">Скопируй копию на одном устройстве и вставь на другом.</p>
+      <textarea id="backup" rows="3" placeholder="Сюда вставь копию"></textarea>
+      <div class="row" style="margin-top:8px"><button type="button" id="exportBtn">Скопировать мои записи</button><button type="button" id="importBtn">Загрузить из поля</button></div>
+      <p class="muted" id="backupState"></p>
+    </div>
+  </form>
+
+  <section id="notes" hidden>
+    <div id="noteList">
+      <p class="muted">Здесь можно записать что угодно: идеи, ссылки, мысли для роликов. Сохраняется само.</p>
+      <button class="primary" id="newNote" style="width:100%;margin-bottom:10px">Новая заметка</button>
+      <ul id="noteItems"></ul>
+      <p class="muted" id="noNotes">Заметок пока нет.</p>
+    </div>
+    <div id="editor" class="card" hidden>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <button id="back">‹ Назад</button>
+        <button id="delNote">Удалить</button>
+      </div>
+      <textarea id="noteText" placeholder="Первая строка станет заголовком" maxlength="20000"></textarea>
+    </div>
+  </section>
+  </fieldset>
+  <nav role="tablist">
+    <button role="tab" data-tab="today">План</button>
+    <button role="tab" data-tab="notes">Заметки</button>
+    <button role="tab" data-tab="setup">Анкета</button>
+  </nav>
+  <div id="toast" hidden><span id="toastText"></span><button type="button" id="undo">Вернуть</button></div>
+</main>
+
+<script>
+(function(){
+"use strict";
+const $ = id => document.getElementById(id);
+const WD = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+const GOAL = 0.7;
+const DEFAULTS = {wake:"07:30",sleep:"23:30",road:30,studyOn:true,studyDays:[0,1,2,3,4],studyFrom:"09:00",studyTo:"14:00",hw:1.5,
+  workOn:false,workDays:[5],workFrom:"16:00",workTo:"20:00",projOn:true,projH:2,projWhen:"pm"};
+
+const state = {days:{}, notes:{}, settings:{}};
+let store, offset = 0, editingItem = null, noteId = null, noteTimer = null, noteDirty = false, formDirty = false, ready = false;
+
+/* ---------- даты и время ---------- */
+const pad = n => String(n).padStart(2,"0");
+const key = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+function dayAt(off){ const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()+off); return d; }
+const weekday = d => (d.getDay()+6)%7;
+const toMin = s => { const [h,m] = s.split(":").map(Number); return h*60+m; };
+const fmt = m => pad(Math.floor(m/60)%24)+":"+pad(m%60);
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const settings = () => Object.assign({}, DEFAULTS, state.settings.main || {});
+
+/* ---------- выбор времени ---------- */
+const opt = v => new Option(v, v);
+document.querySelectorAll(".tp").forEach(box => {
+  const h = document.createElement("select"), m = document.createElement("select");
+  for (let i=0;i<24;i++) h.add(opt(pad(i)));
+  for (let i=0;i<60;i+=5) m.add(opt(pad(i)));
+  h.setAttribute("aria-label","Часы"); m.setAttribute("aria-label","Минуты");
+  box.append(h, ":", m);
+});
+const getT = id => { const [h,m] = $(id).querySelectorAll("select"); return h.value+":"+m.value; };
+function setT(id, v){
+  const [h,m] = $(id).querySelectorAll("select"), [a,b] = v.split(":");
+  if (![...m.options].some(o => o.value === b)) m.add(opt(b));
+  h.value = a; m.value = b;
+}
+const TIMES = ["wake","sleep","studyFrom","studyTo","workFrom","workTo"];
+
+/* ---------- расписание на if-ах ---------- */
+function buildPlan(s, wd){
+  const W = toMin(s.wake); let S = toMin(s.sleep); if (S <= W) S += 1440;
+  const items = [], busy = [], warns = [];
+  const add = (m,len,text,task) => { items.push({id:uid(), m, len, text, task, done:false, gen:true}); if (len) busy.push([m,m+len]); };
+  function gap(len, from, to){
+    let t = Math.max(from, W);
+    for (const [a,b] of busy.slice().sort((x,y)=>x[0]-y[0])){
+      if (b <= t) continue;
+      if (a - t >= len) break;
+      t = b;
+    }
+    return t + len <= Math.min(to, S) ? t : null;
+  }
+  function put(text, len, pref, task){
+    for (let l = len; l >= 30; l -= 30){
+      let t = gap(l, pref, S); if (t === null) t = gap(l, W, S);
+      if (t !== null){ add(t,l,text,task); if (l < len) warns.push("«"+text+"»: поместилось только "+l+" мин."); return; }
+    }
+    warns.push("Не хватило времени на «"+text+"».");
+  }
+
+  add(W, 0, "Подъём", false);
+
+  const fixed = [];
+  for (const [on,days,from,to,name] of [[s.studyOn,s.studyDays,s.studyFrom,s.studyTo,"Учёба"],[s.workOn,s.workDays,s.workFrom,s.workTo,"Работа"]]){
+    if (on && days.includes(wd) && from && to){
+      const a = toMin(from); let b = toMin(to); if (b <= a) b += 1440;
+      fixed.push({a,b,name});
+    }
+  }
+  fixed.sort((x,y)=>x.a-y.a);
+  if (fixed.length === 2 && fixed[1].a < fixed[0].b) warns.push("Учёба и работа пересекаются по времени, проверь анкету.");
+  for (const f of fixed){
+    if (f.a < W || f.b > S) warns.push("«"+f.name+"» выходит за время между подъёмом и отбоем.");
+    add(f.a, f.b - f.a, f.name, true);
+  }
+  const road = Number(s.road) || 0;
+  if (road) for (const f of fixed){
+    for (const [t,label] of [[f.a-road,"Дорога: "+f.name.toLowerCase()],[f.b,"Дорога обратно"]]){
+      if (gap(road, t, t+road) === t) add(t, road, label, false);
+    }
+  }
+
+  const bf = gap(30, W, W+120); if (bf !== null) add(bf, 30, "Завтрак", false);
+  const lunch = gap(45, 13*60, 17*60); if (lunch !== null) add(lunch, 45, "Обед", false);
+  const dinner = gap(45, 19*60, 22*60); if (dinner !== null) add(dinner, 45, "Ужин", false);
+
+  const study = fixed.find(f => f.name === "Учёба");
+  if (study && s.hw > 0) put("Домашние задания", Math.round(s.hw*60), study.b + road, true);
+
+  if (s.projOn && s.projH > 0){
+    let len = Math.round(s.projH*60), name = "Личный проект";
+    if (!fixed.length){ len = Math.round(len*1.5/30)*30; name = "Личный проект (выходной, можно подольше)"; }
+    const pref = s.projWhen === "am" ? W+30 : s.projWhen === "pm" ? 18*60 : W;
+    put(name, len, pref, true);
+  }
+
+  add(S, 0, "Отбой", false);
+  return {items: items.sort((a,b)=>a.m-b.m), warns};
+}
+
+/* ---------- огонёк ---------- */
+function stats(doc){
+  const tasks = ((doc && doc.items) || []).filter(i => i.task);
+  const done = tasks.filter(i => i.done).length;
+  return {total:tasks.length, done, ok: tasks.length > 0 && done/tasks.length >= GOAL};
+}
+function streak(){
+  const todayOk = stats(state.days[key(dayAt(0))]).ok;
+  let off = todayOk ? 0 : -1, n = 0;
+  while (stats(state.days[key(dayAt(off))]).ok){ n++; off--; }
+  return {n, todayOk};
+}
+
+/* ---------- хранилище ---------- */
+function localStore(){
+  const K = "moy-den:";
+  const read = c => { try { return JSON.parse(localStorage.getItem(K+c)) || {}; } catch(e){ return {}; } };
+  return {
+    cloud:false,
+    async load(onData){ for (const c of ["days","notes","settings"]){ state[c] = read(c); } onData(); },
+    save(c){ localStorage.setItem(K+c, JSON.stringify(state[c])); return Promise.resolve(); }
+  };
+}
+function cloudStore(db, me){
+  const root = "data/users/"+me;
+  const colRef = c => db.doc(root+"/lists").collection(c);
+  const ref = (c,id) => c === "settings" ? db.doc(root+"/settings") : colRef(c).doc(id);
+  const pending = {}, queue = {};
+  return {
+    cloud:true,
+    load(onData, onError){
+      const got = {};
+      const slow = setTimeout(()=>onError({code:"slow"}), 10000);
+      const mark = (c, confirmed) => {
+        if (confirmed) got[c] = true;
+        if (got.days && got.notes && got.settings){ clearTimeout(slow); onData(); }
+        else if (ready) onData();
+      };
+      for (const c of ["days","notes"]){
+        colRef(c).onSnapshot(snap => {
+          const next = {};
+          for (const d of snap.docs) next[d.id] = structuredClone(d.data());
+          for (const k in pending){
+            const [pc,id] = k.split("/");
+            if (pc === c && pending[k]){ if (state[c][id]) next[id] = state[c][id]; else delete next[id]; }
+          }
+          state[c] = next;
+          mark(c, !snap.metadata.fromCache || !snap.empty);
+        }, onError);
+      }
+      db.doc(root+"/settings").onSnapshot(snap => {
+        if (!pending["settings/main"]) state.settings = snap.exists ? {main:structuredClone(snap.data())} : {};
+        mark("settings", snap.exists || !snap.metadata.fromCache);
+      }, onError);
+    },
+    save(c, id){
+      const k = c+"/"+id;
+      pending[k] = (pending[k]||0) + 1;
+      const run = async () => {
+        try {
+          const v = state[c][id];
+          if (v) await ref(c,id).set(v); else await ref(c,id).delete();
+        } finally { pending[k]--; }
+      };
+      return queue[k] = (queue[k] || Promise.resolve()).then(run, run);
+    }
+  };
+}
+function save(c, id){
+  const fail = () => { $("status").textContent = "Не удалось сохранить. Проверь интернет и повтори изменение."; };
+  try { store.save(c, id).then(()=>{ if ($("status").textContent.startsWith("Не удалось")) $("status").textContent = ""; }, fail); }
+  catch(e){ fail(); }
+}
+
+/* ---------- отрисовка ---------- */
+function el(tag, props, ...kids){
+  const n = Object.assign(document.createElement(tag), props || {});
+  n.append(...kids);
+  return n;
+}
+function curKey(){ return key(dayAt(offset)); }
+function itemsOf(k){ return ((state.days[k]||{}).items || []).slice(); }
+function curItems(){ return itemsOf(curKey()); }
+function setItems(items, k){
+  k = k || curKey();
+  state.days[k] = {items: items.sort((a,b)=>a.m-b.m)};
+  save("days", k); render();
+}
+const COLORS = [["#2b1a0e","#ffa35c"],["#10240f","#7fd06c"],["#0c1f30","#5fb4ff"],["#2a1026","#ec7fd0"],["#2a2306","#f5cf2f"],["#1a1533","#a48fff"],["#08261f","#46d9bc"],["#2d1111","#ff7a7a"],["#23220c","#cfc44e"],["#121a33","#7d9dff"],["#2a190f","#dc9a6c"],["#1b260a","#b4e03c"]];
+let shownDay = "", shownIds = new Set();
+
+function renderDay(){
+  const d = dayAt(offset), k = curKey();
+  const rel = offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : offset === -1 ? "Вчера" : WD[weekday(d)];
+  $("dateTitle").textContent = rel+", "+d.toLocaleDateString("ru-RU",{day:"numeric",month:"long"});
+  const items = curItems(), st = stats({items});
+  $("bar").firstElementChild.style.width = (st.total ? 100*st.done/st.total : 0)+"%";
+  $("bar").classList.toggle("done", st.ok);
+  const need = Math.ceil(st.total*GOAL - 1e-9) - st.done;
+  $("progress").textContent = !st.total ? "Дел с галочками пока нет" :
+    "Выполнено "+st.done+" из "+st.total+". "+(st.ok ? "День засчитан" : "До огонька осталось: "+need);
+  $("emptyDay").hidden = items.length > 0;
+  if (k !== shownDay){ shownDay = k; shownIds = new Set(); }
+  let fresh = 0;
+  $("items").replaceChildren(...items.map((i,n) => {
+    const lead = i.task
+      ? el("input",{type:"checkbox", checked:i.done, disabled:offset>0, ariaLabel:"Выполнено: "+i.text,
+          onchange:e => setItems(curItems().map(x => x.id === i.id ? {...x, done:e.target.checked} : x))})
+      : el("span",{style:"width:26px;flex:none"});
+    const isNew = !shownIds.has(i.id);
+    const li = el("li",{className:"item"+(i.done?" checked":"")+(isNew?" new":"")},
+      lead,
+      el("span",{className:"body"},
+        el("span",{className:"time", textContent: fmt(i.m)+(i.len ? " – "+fmt(i.m+i.len) : "")}),
+        el("span",{className:"text", textContent:i.text})),
+      el("button",{type:"button",className:"icon",textContent:"✎",ariaLabel:"Изменить",onclick:()=>startEdit(i)}),
+      el("button",{type:"button",className:"icon",textContent:"✕",ariaLabel:"Убрать",onclick:()=>removeItem(i)}));
+    li.style.setProperty("--c", COLORS[n % COLORS.length][0]);
+    li.style.setProperty("--b", COLORS[n % COLORS.length][1]);
+    if (isNew) li.style.animationDelay = (fresh++ * 45)+"ms";
+    return li;
+  }));
+  shownIds = new Set(items.map(i => i.id));
+}
+
+/* ---------- удаление с возвратом ---------- */
+let toastTimer, undoFn;
+function toast(text, undo){
+  clearTimeout(toastTimer); undoFn = undo;
+  $("toastText").textContent = text; $("toast").hidden = false;
+  toastTimer = setTimeout(()=>{ $("toast").hidden = true; }, 5000);
+}
+$("undo").onclick = () => { $("toast").hidden = true; if (undoFn) undoFn(); undoFn = null; };
+function removeItem(i){
+  const k = curKey();
+  if (editingItem === i.id) resetAdd();
+  setItems(itemsOf(k).filter(x=>x.id!==i.id), k);
+  toast("Дело убрано", ()=>setItems(itemsOf(k).concat(i), k));
+}
+
+function renderNotes(){
+  const list = Object.entries(state.notes).sort((a,b)=>b[1].updated - a[1].updated);
+  $("noNotes").hidden = list.length > 0;
+  $("noteItems").replaceChildren(...list.map(([id,n],x) => el("li",null,
+    el("button",{type:"button",className:"note",style:"--c:"+COLORS[x % COLORS.length][0],onclick:()=>openNote(id)},
+      el("b",{textContent:n.text.trim().split("\n")[0] || "Без названия"}),
+      el("span",{className:"muted",textContent:new Date(n.updated).toLocaleDateString("ru-RU")})))));
+  if (noteId && state.notes[noteId] && !noteDirty && document.activeElement !== $("noteText"))
+    $("noteText").value = state.notes[noteId].text;
+}
+let wasToday = null;
+function render(){
+  const s = streak();
+  $("streakN").textContent = s.n;
+  const n10 = s.n % 10, n100 = s.n % 100;
+  $("streakText").textContent = (n10===1 && n100!==11 ? "день" : n10>=2 && n10<=4 && (n100<12||n100>14) ? "дня" : "дней")+" подряд";
+  $("hero").classList.toggle("off", !s.todayOk);
+  if (wasToday === false && s.todayOk){ const h = $("hero"); h.classList.remove("boom"); void h.offsetWidth; h.classList.add("boom"); }
+  if (ready) wasToday = s.todayOk;
+  $("week").replaceChildren(...[-6,-5,-4,-3,-2,-1,0].map(o => {
+    const d = dayAt(o);
+    return el("span",{className: stats(state.days[key(d)]).ok ? "on" : "", textContent: WD[weekday(d)]});
+  }));
+  renderDay(); renderNotes();
+}
+
+/* ---------- форма дела ---------- */
+function defaultAdd(){
+  const now = new Date(); const t = Math.min(Math.ceil((now.getHours()*60+now.getMinutes())/30)*30, 22*60);
+  setT("addTime", fmt(t)); setT("addEnd", fmt(t+60));
+}
+let lastStart = 0;
+$("addTime").onchange = () => {
+  const a = toMin(getT("addTime")), len = (toMin(getT("addEnd")) - lastStart + 1440) % 1440;
+  setT("addEnd", fmt(a + (len || 60))); lastStart = a;
+};
+function startEdit(i){
+  editingItem = i.id;
+  setT("addTime", fmt(i.m)); setT("addEnd", fmt(i.m+i.len)); lastStart = toMin(getT("addTime"));
+  $("addText").value = i.text; $("addError").textContent = "";
+  $("addTitle").textContent = "Изменить дело"; $("addBtn").textContent = "Сохранить"; $("addCancel").hidden = false;
+  $("addForm").scrollIntoView({behavior:"smooth",block:"center"});
+}
+function resetAdd(){
+  editingItem = null; $("addForm").reset(); $("addError").textContent = "";
+  defaultAdd(); lastStart = toMin(getT("addTime"));
+  $("addTitle").textContent = "Добавить дело вручную"; $("addBtn").textContent = "Добавить"; $("addCancel").hidden = true;
+}
+$("addCancel").onclick = resetAdd;
+$("addForm").onsubmit = e => {
+  e.preventDefault();
+  const text = $("addText").value.trim(); if (!text) return;
+  let m = toMin(getT("addTime")), end = toMin(getT("addEnd"));
+  if (end < m){
+    if (end > 240){ $("addError").textContent = "Конец раньше начала, поправь время."; return; }
+    end += 1440;
+  }
+  const len = end - m;
+  if (m < toMin(settings().wake) && m < 240) m += 1440;
+  const items = curItems(), at = items.findIndex(x => x.id === editingItem);
+  if (at >= 0) items[at] = {...items[at], m, len, text, gen:false};
+  else items.push({id:uid(), m, len, text, task:true, done:false, gen:false});
+  resetAdd(); setItems(items);
+};
+
+/* ---------- режим дня из анкеты ---------- */
+function say(lines, cls){ $("warnings").replaceChildren(...lines.map(w => el("p",{className:cls||"warn",textContent:w}))); }
+function basePlan(off){
+  const saved = !!state.settings.main;
+  const s = saved ? settings() : Object.assign(settings(), {studyOn:false, workOn:false, projOn:false});
+  return buildPlan(s, weekday(dayAt(off)));
+}
+$("gen").onclick = () => {
+  const plan = basePlan(offset), old = curItems();
+  for (const i of plan.items) i.done = old.some(o => o.done && o.text === i.text && o.m === i.m);
+  setItems(plan.items.concat(old.filter(o => !o.gen)));
+  say(state.settings.main ? plan.warns : ["Заполни анкету, тогда здесь появятся учёба, работа и проекты."]);
+};
+
+/* ---------- разбор дел без ИИ ---------- */
+function parseTasks(text){
+  const hm = (h,m) => { h = Number(h); m = Number(m||0); return h < 24 && m < 60 ? h*60+m : null; };
+  return text.split(/[\n;]+|,(?!\d)/).map(raw => {
+    let t = " "+raw.trim()+" ", start = null, len = null, pref = null, r;
+    const cut = x => { t = t.replace(x, " "); };
+    if ((r = t.match(/\sс\s+(\d{1,2})(?:[:.](\d\d))?\s+(?:до|по)\s+(\d{1,2})(?:[:.](\d\d))?(?!\d)/i) || t.match(/(\d{1,2}):(\d\d)\s*[-–—]\s*(\d{1,2}):(\d\d)/))){
+      const a = hm(r[1],r[2]), b = hm(r[3],r[4]);
+      if (a !== null && b !== null && b > a){ start = a; len = b-a; cut(r[0]); }
+    }
+    if ((r = t.match(/полтора\s+часа/i))){ len = 90; cut(r[0]); }
+    else if ((r = t.match(/(?:на\s+)?пол\s?часа/i))){ len = 30; cut(r[0]); }
+    else if ((r = t.match(/(?:на\s+)?(\d+(?:[.,]\d+)?)\s*(?:часов|часа|час|ч)(?![а-яё])/i))){ len = Math.round(parseFloat(r[1].replace(",","."))*60); cut(r[0]); }
+    else if ((r = t.match(/(?:на\s+)?(\d+)\s*(?:минуты|минуту|минут|мин)(?![а-яё])/i))){ len = Number(r[1]); cut(r[0]); }
+    else if ((r = t.match(/\sна\s+час(?![а-яё])/i))){ len = 60; cut(r[0]); }
+    if (start === null && (r = t.match(/\sв\s+(\d{1,2})(?:[:.](\d\d))?(?:\s+(утра|дня|вечера))?(?![\d а-яё]*раз)(?!\d)/i) || t.match(/()(\d{1,2}):(\d\d)/))){
+      let h = r[1] || r[2], m = r[1] ? r[2] : r[3];
+      if (/дня|вечера/i.test(r[1] ? r[3]||"" : "") && Number(h) < 12) h = Number(h)+12;
+      const a = hm(h,m); if (a !== null){ start = a; cut(r[0]); }
+    }
+    if ((r = t.match(/утром|дн[её]м|после обеда|вечером/i))){
+      const w = r[0].toLowerCase();
+      pref = w === "утром" ? 8*60 : w === "вечером" ? 18*60 : 13*60; cut(r[0]);
+    }
+    const title = t.replace(/\s+/g," ").trim().replace(/^(и|а|потом|ещё|еще)\s+/i,"");
+    if (!len){
+      if (/зал|трениров|спорт|проект|домашк|учить|подготов|код/i.test(title)) len = 90;
+      else if (/позвон|написать|оплат|ответить/i.test(title)) len = 15;
+      else if (/купить|магазин|уборк|убрать/i.test(title)) len = 30;
+      else if (/обед|ужин|завтрак/i.test(title)) len = 45;
+      else len = 60;
+    }
+    return {title: title && title[0].toUpperCase()+title.slice(1), start, len, pref};
+  }).filter(x => x.title);
+}
+
+/* ---------- расстановка по свободным окнам ---------- */
+function place(tasks, base, off){
+  const s = settings(), W = toMin(s.wake); let S = toMin(s.sleep); if (S <= W) S += 1440;
+  const now = new Date(), from = off === 0 ? Math.max(W, Math.ceil((now.getHours()*60+now.getMinutes())/5)*5) : W;
+  const meal = i => !i.task && /^(Завтрак|Обед|Ужин)$/.test(i.text);
+  const busy = base.filter(i => i.len > 0 && !meal(i)).map(i => [i.m, i.m+i.len]);
+  const out = [], warns = [], left = [];
+  const free = (a,len) => busy.every(([x,y]) => a+len <= x || a >= y);
+  function gap(len, after){
+    let t = Math.max(after, from);
+    for (const [a,b] of busy.slice().sort((x,y)=>x[0]-y[0])){
+      if (b <= t) continue;
+      if (a - t >= len) break;
+      t = b;
+    }
+    return t + len <= S ? t : null;
+  }
+  const add = (m,len,text) => { busy.push([m,m+len]); out.push({id:uid(), m, len, text, task:true, done:false, gen:false}); };
+  const exact = tasks.filter(t => t.start !== null), rest = tasks.filter(t => t.start === null);
+  for (const t of exact){
+    const m = t.start < W && t.start < 240 ? t.start+1440 : t.start;
+    if (!free(m,t.len)) warns.push("«"+t.title+"» пересекается с другим делом, время оставлено как у тебя.");
+    add(m, t.len, t.title);
+  }
+  for (const i of base.filter(meal)){
+    let m = i.m;
+    if (!free(m,i.len)){ const g = gap(i.len, i.m); if (g !== null) m = g; }
+    i.m = m; busy.push([m,m+i.len]);
+  }
+  for (const t of rest){
+    let at = null, len = t.len;
+    if (t.wish != null && t.wish >= from && t.wish+len <= S && free(t.wish,len)) at = t.wish;
+    if (at === null && t.pref != null) at = gap(len, t.pref);
+    while (at === null && len >= 15){ at = gap(len, from); if (at === null) len -= 15; }
+    if (at === null){ warns.push("Не влезло: «"+t.title+"»."); left.push(t.title); continue; }
+    if (len < t.len) warns.push("«"+t.title+"»: поместилось только "+len+" мин.");
+    add(at, len, t.title);
+  }
+  return {items:out, warns, left};
+}
+
+/* ---------- Gemini ---------- */
+const KEY = "moy-den:gemini-key";
+const MODELS = ["gemini-flash-latest","gemini-3.8-flash","gemini-3.5-flash-lite"];
+const getKey = () => { try { return localStorage.getItem(KEY) || ""; } catch(e){ return ""; } };
+const inArtifact = !!(window.claude && window.claude.use);
+async function askGemini(text, base, off){
+  const s = settings(), d = dayAt(off), now = new Date();
+  const prompt = "Ты планировщик дня. Разбери список дел пользователя и расставь их по времени.\n"+
+    "День: "+d.toLocaleDateString("ru-RU",{weekday:"long",day:"numeric",month:"long"})+". Подъём "+s.wake+", отбой "+s.sleep+"."+
+    (off === 0 ? " Сейчас "+pad(now.getHours())+":"+pad(now.getMinutes())+", раньше этого не планируй." : "")+"\n"+
+    "Уже занято: "+(base.filter(i=>i.len).map(i=>fmt(i.m)+"-"+fmt(i.m+i.len)+" "+i.text).join("; ") || "ничего")+".\n"+
+    "Правила: не пересекай занятое; сложную умственную работу ставь раньше, мелкие дела объединяй по соседству; оставляй перерывы 10-15 минут; "+
+    "если пользователь назвал время, используй его и поставь fixed=true. Не выдумывай дела, которых нет в списке.\n"+
+    'Ответь только JSON: {"tasks":[{"title":"краткое название","start":"HH:MM","duration_min":60,"fixed":false}]}\n'+
+    "Список дел:\n"+text;
+  let last;
+  for (const model of MODELS){
+    const ctl = new AbortController(), timer = setTimeout(()=>ctl.abort(), 30000);
+    try {
+      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent", {
+        method:"POST", signal:ctl.signal,
+        headers:{"Content-Type":"application/json","x-goog-api-key":getKey()},
+        body:JSON.stringify({contents:[{parts:[{text:prompt}]}], generationConfig:{responseMimeType:"application/json"}})
+      });
+      if (!res.ok){ last = {status:res.status}; if (res.status === 404 || res.status >= 500) continue; throw last; }
+      const data = await res.json();
+      const parsed = JSON.parse(data.candidates[0].content.parts.filter(p=>!p.thought).map(p=>p.text||"").join(""));
+      return parsed.tasks.map(t => {
+        const ok = /^([01]?\d|2[0-3]):[0-5]\d$/.test(t.start || "");
+        const len = Math.min(Math.max(Math.round(Number(t.duration_min)) || 60, 5), 720);
+        return {title:String(t.title||"").slice(0,200), len, start: ok && t.fixed === true ? toMin(t.start) : null, wish: ok ? toMin(t.start) : null, pref:null};
+      }).filter(t => t.title);
+    } finally { clearTimeout(timer); }
+  }
+  throw last;
+}
+function aiHint(){
+  $("aiHint").textContent = inArtifact ? "Здесь дела расставляются по правилам, без ИИ: эта страница не может обращаться к Gemini."
+    : getKey() ? "Расставляет Gemini." : "Пока расставляю по правилам. Добавь ключ Gemini во вкладке «Анкета».";
+  $("keyCard").hidden = inArtifact;
+  $("keyState").textContent = getKey() ? "Ключ сохранён." : "Ключа пока нет.";
+}
+$("saveKey").onclick = () => {
+  const v = $("apiKey").value.trim(); if (!v) return;
+  try { localStorage.setItem(KEY, v); } catch(e){}
+  $("apiKey").value = ""; aiHint();
+};
+$("apiKey").onkeydown = e => { if (e.key === "Enter"){ e.preventDefault(); $("saveKey").click(); } };
+$("dropKey").onclick = () => { try { localStorage.removeItem(KEY); } catch(e){} aiHint(); };
+$("smart").onclick = async () => {
+  const text = $("brain").value.trim(); if (!text){ $("brain").focus(); return; }
+  const off = offset, k = curKey(), btn = $("smart");
+  const prep = () => {
+    const old = itemsOf(k);
+    if (old.some(i => i.gen)) return {items:old, warns:[]};
+    const plan = basePlan(off);
+    return {items:old.concat(plan.items.filter(p => !old.some(o => o.text === p.text && o.m === p.m))), warns:plan.warns};
+  };
+  btn.disabled = true; btn.replaceChildren(el("span",{className:"spin"}), "Распределяю…"); say([]);
+  let tasks, note = [];
+  try {
+    if (!inArtifact && getKey()){
+      try { tasks = await askGemini(text, prep().items, off); }
+      catch(e){
+        note = [(e && (e.status === 400 || e.status === 403) ? "Gemini не принял ключ." : e && e.status === 429 ? "Лимит запросов Gemini исчерпан." : "Gemini не ответил.")+" Расставлено по правилам."];
+      }
+    }
+    if (!tasks) tasks = parseTasks(text);
+    const base = prep(); base.items = base.items.map(i => ({...i}));
+    const res = place(tasks, base.items, off);
+    if (res.items.length) setItems(base.items.concat(res.items), k);
+    $("brain").value = res.left.join(", ");
+    if (res.left.length) res.warns.push("Не влезшие дела остались в поле. Открой другой день стрелкой › и нажми ещё раз.");
+    say(note.concat(base.warns, res.warns));
+  } finally { btn.disabled = false; btn.textContent = "Распределить за меня"; }
+};
+
+/* ---------- перенос записей ---------- */
+$("exportBtn").onclick = async () => {
+  const json = JSON.stringify({days:state.days, notes:state.notes, settings:state.settings});
+  $("backup").value = json;
+  try { await navigator.clipboard.writeText(json); $("backupState").textContent = "Скопировано."; }
+  catch(e){ $("backup").select(); $("backupState").textContent = "Выдели текст в поле и скопируй вручную."; }
+};
+$("importBtn").onclick = () => {
+  let data;
+  try { data = JSON.parse($("backup").value); if (!data || !data.days || !data.notes) throw 0; }
+  catch(e){ $("backupState").textContent = "Это не похоже на копию записей."; return; }
+  let n = 0;
+  for (const [k,v] of Object.entries(data.days)) if (/^\d{4}-\d\d-\d\d$/.test(k) && v && Array.isArray(v.items)){ state.days[k] = v; save("days",k); n++; }
+  for (const [k,v] of Object.entries(data.notes)) if (/^[a-z0-9]+$/.test(k) && v && typeof v.text === "string"){ state.notes[k] = v; save("notes",k); n++; }
+  if (data.settings && data.settings.main){ state.settings.main = data.settings.main; save("settings","main"); fillForm(); }
+  $("backup").value = ""; $("backupState").textContent = "Загружено записей: "+n+"."; render();
+};
+
+function move(step){ offset += step; resetAdd(); say([]); renderDay(); }
+$("prev").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+
+/* ---------- анкета ---------- */
+const FIELDS = ["road","hw","projH","projWhen"];
+const CHECKS = ["studyOn","workOn","projOn"];
+for (const box of ["studyDays","workDays"]) WD.forEach((name,i) => $(box).append(
+  el("button",{type:"button",textContent:name,onclick:e=>{ const b=e.target; b.setAttribute("aria-pressed", b.getAttribute("aria-pressed")!=="true"); formDirty = true; }})));
+function toggles(){ for (const n of ["study","work","proj"]) $(n+"Box").hidden = !$(n+"On").checked; }
+function fillForm(){
+  const s = settings();
+  for (const f of FIELDS) $(f).value = s[f];
+  for (const t of TIMES) setT(t, s[t]);
+  for (const c of CHECKS) $(c).checked = s[c];
+  for (const box of ["studyDays","workDays"]) [...$(box).children].forEach((b,i)=>b.setAttribute("aria-pressed", s[box].includes(i)));
+  toggles();
+}
+$("setup").oninput = () => { formDirty = true; toggles(); };
+$("setup").onsubmit = e => {
+  e.preventDefault();
+  const s = {};
+  for (const f of FIELDS) s[f] = $(f).value;
+  for (const t of TIMES) s[t] = getT(t);
+  for (const f of ["road","hw","projH"]) s[f] = Number(s[f]) || 0;
+  for (const c of CHECKS) s[c] = $(c).checked;
+  for (const box of ["studyDays","workDays"]) s[box] = [...$(box).children].flatMap((b,i)=>b.getAttribute("aria-pressed")==="true"?[i]:[]);
+  state.settings.main = s; formDirty = false; save("settings","main");
+  show("today");
+  say(["Анкета сохранена."], "muted"); scrollTo(0,0);
+};
+
+/* ---------- заметки ---------- */
+function openNote(id){
+  noteId = id; noteDirty = false;
+  $("noteText").value = state.notes[id] ? state.notes[id].text : "";
+  $("noteList").hidden = true; $("editor").hidden = false;
+  $("delNote").textContent = "Удалить"; $("noteText").focus();
+}
+function flushNote(){
+  clearTimeout(noteTimer);
+  if (!noteDirty || !noteId) return;
+  noteDirty = false;
+  state.notes[noteId] = {text:$("noteText").value, updated:Date.now()};
+  save("notes", noteId); renderNotes();
+}
+function closeNote(){ flushNote(); noteId = null; $("editor").hidden = true; $("noteList").hidden = false; }
+$("newNote").onclick = () => openNote(uid());
+$("back").onclick = closeNote;
+$("noteText").oninput = () => { noteDirty = true; clearTimeout(noteTimer); noteTimer = setTimeout(flushNote, 800); };
+$("noteText").onblur = flushNote;
+$("delNote").onclick = () => {
+  if ($("delNote").textContent === "Удалить"){ $("delNote").textContent = "Точно удалить?"; return; }
+  clearTimeout(noteTimer); noteDirty = false;
+  const id = noteId;
+  if (state.notes[id]){ delete state.notes[id]; save("notes", id); }
+  closeNote(); renderNotes();
+};
+addEventListener("pagehide", flushNote);
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushNote(); else if (ready) render(); });
+
+/* ---------- запуск ---------- */
+function show(tab){
+  flushNote();
+  for (const id of ["today","setup","notes"]) $(id).hidden = id !== tab;
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  if (tab === "setup" && !formDirty) fillForm();
+  scrollTo(0,0);
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
+show("today"); resetAdd(); fillForm(); aiHint();
+
+function onData(){
+  const first = !ready; ready = true;
+  $("app").disabled = false;
+  if (first) $("status").textContent = store.cloud ? "" : "Записи сохраняются только в этом браузере.";
+  if (!formDirty) fillForm();
+  render();
+}
+function onError(e){
+  $("status").textContent = e.code === "slow" ? "Данные пока не загрузились. Жду соединения…" : "Нет доступа к сохранённым записям. Обнови страницу позже.";
+}
+(async function(){
+  if (window.claude && window.claude.use){
+    const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
+    const me = user && await user.id();
+    if (!db || !me){ $("status").textContent = "Чтобы записи сохранялись, войди в свой аккаунт claude.ai и открой страницу заново."; return; }
+    store = cloudStore(db, me);
+  } else store = localStore();
+  store.load(onData, onError);
+  let last = key(dayAt(0));
+  setInterval(()=>{ if (ready && key(dayAt(0)) !== last){ last = key(dayAt(0)); offset = 0; resetAdd(); render(); } }, 60000);
+})();
+})();
+</script>
+</body>
+</html>
