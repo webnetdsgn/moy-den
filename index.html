@@ -24,7 +24,22 @@ button:disabled{opacity:.5}
 textarea,input,select{font-size:16px;background:#000;border:1px solid #2a2a2a;border-radius:14px;padding:12px}
 textarea{width:100%;resize:none}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
-#fire{display:block;width:100%;height:230px;cursor:pointer}
+.streak{display:flex;align-items:flex-end;gap:16px;margin:8px 2px 18px}
+.count{flex:none;padding-bottom:24px;text-align:left}
+.count b{display:block;font-size:64px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+.count span{font-size:14px;color:#aaa}
+.stairwrap{flex:1;min-width:0}
+.stairs{position:relative;display:flex;align-items:flex-end;gap:4px;height:132px;margin-top:150px}
+.step{flex:1;position:relative;border:1px solid #2e2e2e;border-radius:9px 9px 3px 3px;background:#0b0b0b;overflow:hidden;transform-origin:bottom;animation:rise .7s cubic-bezier(.3,1.3,.5,1) both;animation-delay:calc(var(--i)*80ms)}
+.step i{position:absolute;left:0;right:0;bottom:0;height:var(--p,0%);background:#fff;transition:height .8s cubic-bezier(.3,1,.4,1)}
+.step.today{border-color:#fff}
+.step.pulse{animation:stepPulse .9s}
+@keyframes rise{from{transform:scaleY(0);opacity:0}}
+@keyframes stepPulse{40%{transform:scale(1.12,1.04);box-shadow:0 0 28px #fff8}}
+.labels{display:flex;gap:4px;margin-top:6px}
+.labels span{flex:1;text-align:center;font-size:11px;color:#777}
+.labels .t{color:#fff;font-weight:700}
+#fire{z-index:2;position:absolute;width:130px;height:170px;cursor:pointer;pointer-events:auto}
 .actions{display:flex;gap:8px;margin:8px 0 14px}
 #smart{flex:1}
 #mic{width:58px;flex:none;display:grid;place-items:center}
@@ -55,16 +70,23 @@ nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(sa
 nav button{flex:1;border:0;min-height:44px}
 nav button[aria-selected="true"]{background:#fff;color:#000;font-weight:700}
 [hidden]{display:none!important}
+@media (max-width:380px){.count b{font-size:50px}.stairs{height:112px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
   <section id="plan">
-    <canvas id="fire" aria-label="Огонь: растёт, когда отмечаешь дела"></canvas>
+    <div class="streak">
+      <div class="count"><b id="sn">0</b><span id="st">дней подряд</span></div>
+      <div class="stairwrap">
+        <div class="stairs" id="stairs"><canvas id="fire" aria-label="Огонь растёт, когда отмечаешь дела"></canvas></div>
+        <div class="labels" id="labels"></div>
+      </div>
+    </div>
     <textarea id="brain" rows="3" maxlength="2000" aria-label="Что нужно сделать" placeholder="Что в планах?"></textarea>
     <div class="actions">
-      <button id="mic" aria-label="Сказать голосом" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button id="mic" aria-label="Надиктовать голосом"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="smart" class="primary">Распределить за меня</button>
     </div>
     <p id="msg" role="status"></p>
@@ -80,7 +102,7 @@ nav button[aria-selected="true"]{background:#fff;color:#000;font-weight:700}
       <input type="password" id="apiKey" placeholder="Вставь ключ" autocomplete="off">
       <button id="saveKey">Сохранить</button>
       <button id="dropKey">Удалить</button>
-      <p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Получить ключ</a></p>
+      <p class="muted"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Получить ключ</a></p>
     </details>
   </section>
 
@@ -150,14 +172,14 @@ function place(frozen, pending, W, S){
     let at = null, len = t.len;
     if (t.wish != null && t.wish >= from && t.wish+len <= S && free(t.wish,len)) at = t.wish;
     if (at === null && t.wish != null) at = gap(len, t.wish);
-    while (at === null && len >= 15){ at = gap(len, from); if (at === null) len -= 15; }
+    while (at === null && len >= 5){ at = gap(len, from); if (at === null) len -= len > 30 ? 15 : 5; }
     if (at === null) lost.push(t.text); else put(t, at, len, false);
   }
   return {items:out, lost};
 }
 
 /* ---------- разбор фразы без ИИ ---------- */
-const MEALS = [["Завтрак",null,30],["Обед",13*60,45],["Ужин",19*60,45]];
+const MEALS = [["Завтрак",null,30],["Обед",13*60,45],["Ужин",19*60,75]];
 const stem = s => s.toLowerCase().replace(/ё/g,"е").split(/[^а-яa-z0-9]+/).filter(w => w.length > 2).map(w => w.slice(0, Math.max(3, w.length-2)));
 function find(items, phrase){
   const p = stem(phrase);
@@ -209,44 +231,64 @@ function localCommand(text, items){
 
 /* ---------- Gemini ---------- */
 const KEY = "moy-den:gemini-key";
-const MODELS = ["gemini-flash-latest","gemini-3.8-flash","gemini-3.5-flash-lite"];
+const API = "https://generativelanguage.googleapis.com/v1beta/models/";
+const MODELS = ["gemini-3.5-flash-lite","gemini-3.6-flash","gemini-flash-latest"];
 const getKey = () => { try { return localStorage.getItem(KEY) || ""; } catch(e){ return ""; } };
+/* level: насколько долго модель "думает". Чем ниже, тем быстрее ответ. */
+async function gem(parts, o){
+  let last = {status:0};
+  for (const model of o.models || MODELS){
+    for (const level of o.level ? [o.level, ""] : [""]){
+      const ctl = new AbortController(), timer = setTimeout(()=>ctl.abort(), o.timeout || 20000);
+      const cfg = {temperature:.2};
+      if (o.json) cfg.responseMimeType = "application/json";
+      if (level) cfg.thinkingConfig = {thinkingLevel:level};
+      let res;
+      try {
+        res = await fetch(API+model+":generateContent", {method:"POST", signal:ctl.signal,
+          headers:{"Content-Type":"application/json","x-goog-api-key":getKey()}, body:JSON.stringify({contents:[{parts}], generationConfig:cfg})});
+      } catch(e){ throw {status:0}; } finally { clearTimeout(timer); }
+      if (res.ok){
+        const data = await res.json();
+        return ((data.candidates && data.candidates[0] && data.candidates[0].content.parts) || []).filter(x => !x.thought).map(x => x.text || "").join("").trim();
+      }
+      last = {status:res.status};
+      if (res.status === 400 && level) continue;
+      if (res.status === 404 || res.status === 429 || res.status >= 500) break;
+      throw last;
+    }
+  }
+  throw last;
+}
+const errText = e => e && e.status === 429 ? "Лимит Gemini на сегодня исчерпан." : e && (e.status === 400 || e.status === 403) ? "Gemini не принял ключ." : "Gemini не ответил.";
+
+const RULES = [
+"Ты планировщик дня. Из слов пользователя собери расписание и перераспредели оставшийся день.",
+"1. Каждое дело это ОТДЕЛЬНЫЙ пункт со своим временем. Никогда не объединяй разные дела в один пункт: «тренировка» и «учёба» это два пункта, «душ» и «умыться» тоже два.",
+"2. Если пользователь перечислил много мелких дел и ограничил время («план на час», «на 30 минут»), расставь их друг за другом внутри этого окна, каждому свои минуты, без пересечений. Окно начинается сейчас, если не сказано другое. Вместе дела не выходят за окно.",
+"3. Обычные длительности, если пользователь не назвал свои: завтрак 30 минут, обед 45, ужин 75 (самый долгий приём пищи), тренировка 60-90, учёба 90-120, душ 15, умыться 5, туалет 5, звонок 15, магазин 30-40, работа или проект 60-120. Названная пользователем длительность важнее.",
+"4. Время суток: завтрак в первый час после подъёма, обед между 12 и 15, ужин после 18. Тренировку не ставь сразу после еды, оставляй перерывы 10-15 минут между большими делами.",
+"5. Выполненные (done=true) дела не трогай. Раньше текущего времени ничего не ставь. Если пользователь назвал точное время, поставь его и fixed=true, иначе fixed=false.",
+"6. Если пользователь говорит, что что-то уже сделано, положи id этого дела в done. Если просит отменить, положи id в remove. Если меняет время сна или подъёма, верни sleep или wake в формате HH:MM, иначе null.",
+"7. Названия коротко, с заглавной буквы, без точки. Не выдумывай дела, которых нет в словах пользователя или в текущем плане. Каждое дело из текущего плана, которое не выполнено и не отменено, обязано быть в items.",
+'Ответь только JSON: {"sleep":null,"wake":null,"done":[],"remove":[],"items":[{"id":"id старого дела или null","title":"","start":"HH:MM","duration_min":30,"fixed":false}]}'
+].join("\n");
 async function geminiCommand(text, items, d){
   const b = bounds(d);
   const list = items.filter(i => !isMark(i)).map(i => ({id:i.id, title:i.text, start:fmt(i.m), duration_min:i.len, done:!!i.done, fixed:!!i.fixed}));
-  const prompt = "Ты управляешь планом дня пользователя. Сейчас "+fmt(nowMin())+". Подъём "+fmt(b.W)+", отбой "+fmt(b.S)+".\n"+
-    "Текущий план (JSON): "+JSON.stringify(list)+"\n"+
-    "Пользователь сказал: "+JSON.stringify(text)+"\n"+
-    "Добавь новые дела, учти просьбы и перераспредели всё несделанное на оставшееся время дня. Правила: выполненные дела не трогай; "+
-    "раньше текущего времени ничего не ставь; дела не должны пересекаться; оставляй короткие перерывы; fixed=true только если пользователь назвал точное время; "+
-    "если сказал, что что-то уже сделано, положи id в done; если просит отменить, положи id в remove; если меняет время сна или подъёма, верни sleep или wake; "+
-    "не выдумывай дела.\n"+
-    'Ответь только JSON: {"sleep":null,"wake":null,"done":[],"remove":[],"items":[{"id":"id старого дела или null для нового","title":"","start":"HH:MM","duration_min":60,"fixed":false}]}';
-  let last = {};
-  for (const model of MODELS){
-    const ctl = new AbortController(), timer = setTimeout(()=>ctl.abort(), 30000);
-    try {
-      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent", {
-        method:"POST", signal:ctl.signal,
-        headers:{"Content-Type":"application/json","x-goog-api-key":getKey()},
-        body:JSON.stringify({contents:[{parts:[{text:prompt}]}], generationConfig:{responseMimeType:"application/json"}})
-      });
-      if (!res.ok){ last = {status:res.status}; if (res.status === 404 || res.status >= 500) continue; throw last; }
-      const data = await res.json();
-      const p = JSON.parse(data.candidates[0].content.parts.filter(x=>!x.thought).map(x=>x.text||"").join(""));
-      return {
-        sleep: isTime(p.sleep) ? p.sleep : null, wake: isTime(p.wake) ? p.wake : null,
-        done: Array.isArray(p.done) ? p.done : [], remove: Array.isArray(p.remove) ? p.remove : [],
-        items: (p.items || []).map(t => {
-          let wish = isTime(t.start) ? toMin(t.start) : null;
-          if (wish !== null && wish < 240) wish += 1440;
-          return {id: items.some(i => i.id === t.id) ? t.id : null, text:String(t.title||"").slice(0,200),
-            len: Math.min(Math.max(Math.round(Number(t.duration_min)) || 60, 5), 720), wish, fixed: t.fixed === true};
-        }).filter(t => t.text)
-      };
-    } finally { clearTimeout(timer); }
-  }
-  throw last;
+  const prompt = RULES+"\n\nСейчас "+fmt(nowMin())+". Подъём "+fmt(b.W)+", отбой "+fmt(b.S)+".\nТекущий план: "+JSON.stringify(list)+"\nСлова пользователя: "+JSON.stringify(text);
+  const raw = await gem([{text:prompt}], {json:true, level:"low"});
+  const p = JSON.parse(raw.replace(/^```(?:json)?/i,"").replace(/```$/,"").trim());
+  return {
+    ai:true, sleep: isTime(p.sleep) ? p.sleep : null, wake: isTime(p.wake) ? p.wake : null,
+    done: Array.isArray(p.done) ? p.done : [], remove: Array.isArray(p.remove) ? p.remove : [],
+    items: (p.items || []).slice(0,40).map(t => {
+      let wish = isTime(t.start) ? toMin(t.start) : null;
+      if (wish !== null && wish < 240) wish += 1440;
+      return {id: items.some(i => i.id === t.id) ? t.id : null, text:String(t.title||"").slice(0,200),
+        len: Math.min(Math.max(Math.round(Number(t.duration_min)) || 30, 5), 720), wish, fixed: t.fixed === true};
+    }).filter(t => t.text)
+  };
 }
 
 /* ---------- главная кнопка ---------- */
@@ -254,7 +296,13 @@ function apply(cmd){
   const d = structuredClone(day());
   if (cmd.sleep) d.sleep = cmd.sleep;
   if (cmd.wake) d.wake = cmd.wake;
-  const {W,S} = bounds(d), now = nowMin();
+  let {W,S} = bounds(d); const now = nowMin();
+  let moved = null;
+  if (cmd.ai && !cmd.sleep){
+    /* план у пользователя дольше, чем до отбоя (например «план на час» в 23:00): сдвигаем отбой */
+    const end = Math.max(0, ...cmd.items.filter(t => t.wish != null && t.wish >= now-5).map(t => t.wish+t.len));
+    if (end > S){ S = end; d.sleep = fmt(end); moved = fmt(end); }
+  }
   const old = d.items.filter(i => !isMark(i) && !cmd.remove.includes(i.id));
   for (const i of old) if (cmd.done.includes(i.id)) i.done = true;
   const isMeal = i => MEALS.some(m => m[0] === i.text);
@@ -275,42 +323,146 @@ function apply(cmd){
   const res = place(frozen, pending, W, S);
   d.items = frozen.concat(res.items);
   saveDay(d);
-  return res.lost;
+  return {lost:res.lost, moved};
 }
 function say(text){ $("msg").textContent = text; }
 $("smart").onclick = async () => {
-  stopMic();
-  const text = $("brain").value.trim(), btn = $("smart");
-  btn.disabled = true; btn.textContent = "Распределяю…"; say("");
+  const btn = $("smart"); btn.disabled = true; $("mic").disabled = true;
+  btn.textContent = "Слушаю до конца…";
+  await stopMic();
+  const text = $("brain").value.trim(), started = Date.now();
+  const tick = setInterval(() => { btn.textContent = "Распределяю… "+Math.round((Date.now()-started)/1000)+" с"; }, 1000);
+  btn.textContent = "Распределяю…"; say("");
   const items = day().items, note = [];
   try {
     let cmd = null;
     if (getKey()){
       try { cmd = await geminiCommand(text || "Перераспредели оставшийся день.", items, day()); }
-      catch(e){ note.push(e && (e.status === 400 || e.status === 403) ? "Gemini не принял ключ." : e && e.status === 429 ? "Лимит Gemini исчерпан." : "Gemini не ответил."); }
+      catch(e){ note.push(errText(e)+" Расставлено по простым правилам."); }
     }
-    const lost = apply(cmd || localCommand(text, items));
-    if (lost.length) note.push("Не влезло: "+lost.join(", "));
-    $("brain").value = lost.join(", ");
+    const r = apply(cmd || localCommand(text, items));
+    if (r.moved) note.push("Отбой сдвинут на "+r.moved+".");
+    if (r.lost.length) note.push("Не влезло: "+r.lost.join(", "));
+    $("brain").value = r.lost.join(", ");
     say(note.join("\n"));
-  } finally { btn.disabled = false; btn.textContent = "Распределить за меня"; }
+  } finally { clearInterval(tick); btn.disabled = false; $("mic").disabled = false; btn.textContent = "Распределить за меня"; }
 };
 
-/* ---------- голос ---------- */
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
-function stopMic(){ if (rec) rec.stop(); }
-if (Speech){
-  $("mic").hidden = false;
-  $("mic").onclick = () => {
-    if (rec) return stopMic();
-    const before = $("brain").value.trim();
-    rec = new Speech(); rec.lang = "ru-RU"; rec.interimResults = true; rec.continuous = true;
-    rec.onresult = e => { $("brain").value = (before ? before+", " : "") + [...e.results].map(r => r[0].transcript.trim()).join(", "); };
-    rec.onerror = e => { if (e.error !== "aborted" && e.error !== "no-speech") say("Микрофон не сработал. Разреши доступ или надиктуй через клавиатуру."); };
-    rec.onend = () => { rec = null; $("mic").classList.remove("on"); };
-    try { rec.start(); $("mic").classList.add("on"); say(""); } catch(e){ rec = null; }
-  };
+/* ---------- голос: запись звука и расшифровка через Gemini ---------- */
+let mr = null, chunks = [], stream = null, micTick = null, micStop = null, micAuto = null;
+const micBox = $("mic");
+function wavBase64(f32){
+  const buf = new ArrayBuffer(44 + f32.length*2), v = new DataView(buf);
+  const str = (o,t) => { for (let i=0;i<t.length;i++) v.setUint8(o+i, t.charCodeAt(i)); };
+  str(0,"RIFF"); v.setUint32(4, 36+f32.length*2, true); str(8,"WAVEfmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,16000,true); v.setUint32(28,32000,true); v.setUint16(32,2,true); v.setUint16(34,16,true); str(36,"data"); v.setUint32(40, f32.length*2, true);
+  for (let i=0;i<f32.length;i++){ const x = Math.max(-1, Math.min(1, f32[i])); v.setInt16(44+i*2, x < 0 ? x*32768 : x*32767, true); }
+  return b64(new Uint8Array(buf));
+}
+function b64(bytes){ let s = ""; for (let i=0;i<bytes.length;i+=0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000)); return btoa(s); }
+/* запись -> 16 кГц моно WAV: этот формат Gemini принимает всегда */
+async function toWav(buf){
+  const AC = window.AudioContext || window.webkitAudioContext, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new AC();
+  try {
+    const audio = await new Promise((ok,bad) => { const r = ctx.decodeAudioData(buf, ok, bad); if (r && r.catch) r.catch(bad); });
+    const off = new OAC(1, Math.max(1, Math.ceil(audio.duration*16000)), 16000), src = off.createBufferSource();
+    src.buffer = audio; src.connect(off.destination); src.start();
+    return await off.startRendering();
+  } finally { if (ctx.close) ctx.close(); }
+}
+async function transcribe(blob){
+  let part;
+  try {
+    const out = await toWav(await blob.arrayBuffer());
+    part = {inlineData:{mimeType:"audio/wav", data:wavBase64(out.getChannelData(0))}};
+  } catch(e){
+    const type = /mp4|aac/.test(blob.type) ? "audio/m4a" : /webm/.test(blob.type) ? "audio/webm" : blob.type || "audio/webm";
+    part = {inlineData:{mimeType:type, data:b64(new Uint8Array(await blob.arrayBuffer()))}};
+  }
+  const txt = await gem([{text:"Расшифруй речь дословно на русском языке. Расставь знаки препинания. Верни только расшифровку, без пояснений и кавычек. Если речи нет, верни пустую строку."}, part],
+    {level:"minimal", models:["gemini-3.5-flash-lite","gemini-3.6-flash"], timeout:40000});
+  return txt.replace(/^["«]|["»]$/g,"").trim();
+}
+function micIdle(){ clearInterval(micTick); clearTimeout(micAuto); micBox.classList.remove("on"); micBox.disabled = false; mr = null; }
+async function finishMic(){
+  const type = mr && mr.mimeType; clearInterval(micTick); clearTimeout(micAuto);
+  if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
+  micBox.classList.remove("on"); micBox.disabled = true;
+  const blob = new Blob(chunks, {type: type || "audio/webm"}); chunks = [];
+  try {
+    if (blob.size < 800){ say("Ничего не записалось. Проверь микрофон и попробуй ещё раз."); return; }
+    say("Расшифровываю…");
+    const txt = await transcribe(blob);
+    if (!txt){ say("Речи не услышал. Скажи ещё раз."); return; }
+    const cur = $("brain").value.trim();
+    $("brain").value = cur ? cur+" "+txt : txt; say("");
+  } catch(e){ say(errText(e)+" Запись не расшифрована."); }
+  finally { micIdle(); if (micStop){ const r = micStop; micStop = null; r(); } }
+}
+function stopMic(){
+  if (!mr || mr.state === "inactive") return Promise.resolve();
+  return new Promise(res => { micStop = res; try { mr.stop(); } catch(e){ micIdle(); res(); } });
+}
+async function startMic(){
+  if (!getKey()){ say("Для голоса нужен ключ Gemini: вкладка «Анкета», блок «Ключ Gemini»."); return; }
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) || !window.MediaRecorder){ say("Этот браузер не умеет записывать звук. Открой Ступень в Safari или Chrome."); return; }
+  micBox.disabled = true;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}); }
+  catch(e){ micBox.disabled = false; say("Нет доступа к микрофону. Разреши его для сайта в настройках браузера."); return; }
+  const type = ["audio/webm;codecs=opus","audio/mp4","audio/webm"].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+  try { mr = new MediaRecorder(stream, type ? {mimeType:type} : undefined); }
+  catch(e){ stream.getTracks().forEach(t => t.stop()); micBox.disabled = false; say("Не получилось начать запись."); return; }
+  chunks = []; mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); }; mr.onstop = finishMic;
+  mr.start(1000);
+  const t0 = Date.now(); micBox.disabled = false; micBox.classList.add("on");
+  const show = () => { const sec = Math.floor((Date.now()-t0)/1000); say("● Идёт запись "+Math.floor(sec/60)+":"+pad(sec%60)+". Нажми на микрофон, чтобы закончить."); };
+  show(); micTick = setInterval(show, 500);
+  micAuto = setTimeout(() => stopMic(), 180000);
+}
+micBox.onclick = () => { if (mr && mr.state === "recording") stopMic(); else if (!mr) startMic(); };
+
+/* ---------- стрик ---------- */
+const DOW = ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
+function dayAgo(n){ const d = new Date(Date.now() - 4*3600e3 - n*86400e3); return {k:d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()), w:DOW[d.getDay()]}; }
+function ratio(k){
+  const t = ((days[k] || {}).items || []).filter(i => !isMark(i));
+  return t.length ? t.filter(i => i.done).length / t.length : 0;
+}
+const dayOk = k => ratio(k) >= 0.7 && ((days[k] || {}).items || []).some(i => !isMark(i));
+function streak(){
+  const todayOk = dayOk(dayAgo(0).k);
+  let n = 0, back = todayOk ? 0 : 1;
+  while (n < 3650 && dayOk(dayAgo(back).k)){ n++; back++; }
+  return {n, todayOk};
+}
+const stairs = $("stairs"), steps = [];
+for (let i=0;i<7;i++){
+  const st = document.createElement("div"), fill = document.createElement("i");
+  st.className = "step"; st.style.setProperty("--i", i); st.style.height = (26 + i*16)+"px"; st.append(fill); stairs.append(st); steps.push(st);
+}
+let shownN = 0, wasOk = null;
+function countTo(n){
+  const from = shownN, t0 = performance.now(); shownN = n;
+  if (calmMotion || from === n){ $("sn").textContent = n; return; }
+  (function f(now){ const k = Math.min(1, (now-t0)/700); $("sn").textContent = Math.round(from + (n-from)*(1-Math.pow(1-k,3))); if (k < 1) requestAnimationFrame(f); })(t0);
+}
+function renderStreak(){
+  const s = streak();
+  countTo(s.n);
+  const n10 = s.n % 10, n100 = s.n % 100;
+  $("st").textContent = (n10===1 && n100!==11 ? "день" : n10>=2 && n10<=4 && (n100<12||n100>14) ? "дня" : "дней")+" подряд";
+  const lab = [];
+  steps.forEach((st,i) => {
+    const a = dayAgo(6-i), r = ratio(a.k);
+    st.style.setProperty("--p", Math.round(r*100)+"%");
+    st.classList.toggle("today", i === 6);
+    lab.push(Object.assign(document.createElement("span"), {className: i === 6 ? "t" : "", textContent:a.w}));
+  });
+  $("labels").replaceChildren(...lab);
+  if (wasOk === false && s.todayOk){ const t = steps[6]; t.classList.remove("pulse"); void t.offsetWidth; t.classList.add("pulse"); burst(); }
+  wasOk = s.todayOk;
+  const t = steps[6]; cv.style.left = (t.offsetLeft + t.offsetWidth/2 - 65)+"px"; cv.style.bottom = (stairs.clientHeight - t.offsetTop - 2)+"px";
 }
 
 /* ---------- список ---------- */
@@ -342,21 +494,20 @@ function render(){
     return li;
   }));
   shown = new Set(items.map(i => i.id));
-  const tasks = items.filter(i => !isMark(i));
-  power = tasks.length ? tasks.filter(i => i.done).length / tasks.length : 0;
+  power = ratio(today());
+  renderStreak();
 }
 
-/* ---------- живое пламя: чем больше сделано, тем выше ---------- */
+/* ---------- живое пламя на сегодняшней ступени ---------- */
 const cv = $("fire"), g = cv.getContext("2d"), sparks = [];
 let power = 0, level = 0, flare = 0, last = 0;
-const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const calmMotion = matchMedia("(prefers-reduced-motion: reduce)").matches, calm = calmMotion;
 function spark(strong){
-  sparks.push({x:cv.clientWidth/2 + (Math.random()-.5)*60, y:cv.clientHeight-60-Math.random()*50,
-    vx:(Math.random()-.5)*(strong?150:30), vy:-(40+Math.random()*(strong?170:60)), life:1, r:.8+Math.random()*1.8});
+  sparks.push({x:cv.clientWidth/2 + (Math.random()-.5)*34, y:cv.clientHeight-34-Math.random()*40,
+    vx:(Math.random()-.5)*(strong?150:30), vy:-(40+Math.random()*(strong?170:60)), life:1, r:.8+Math.random()*1.6});
 }
-function burst(){ flare = 1; for (let i=0;i<40;i++) spark(true); }
+function burst(){ flare = 1; for (let i=0;i<36;i++) spark(true); }
 cv.onclick = burst;
-/* один язык пламени: капля, которую качает тем сильнее, чем выше точка */
 function tongue(cx, base, height, width, t, seed){
   const L = [], R = [];
   for (let n=0;n<=28;n++){
@@ -379,20 +530,20 @@ function frame(ms){
     if (cv.width !== Math.round(w*k)){ cv.width = Math.round(w*k); cv.height = Math.round(h*k); }
     g.setTransform(k,0,0,k,0,0); g.clearRect(0,0,w,h);
     level += (power-level)*.05; flare *= .94;
-    const cx = w/2, base = h-34, tall = 125 + 55*level + 18*flare;
-    const fill = (top, a0, a1) => { const gr = g.createLinearGradient(0, base+25, 0, base-top); gr.addColorStop(0,"rgba(255,255,255,"+a0+")"); gr.addColorStop(1,"rgba(255,255,255,"+a1+")"); return gr; };
-    g.shadowColor = "rgba(255,255,255,.8)"; g.shadowBlur = (24 + 22*level + 20*flare)*k;
-    g.fillStyle = fill(tall, .22, .08); tongue(cx, base, tall, 46, t, 0);
-    g.fillStyle = fill(tall*.7, .3, .12); tongue(cx-24, base-2, tall*.62, 22, t*1.15, 2);
-    tongue(cx+25, base-2, tall*.54, 20, t*1.25, 4);
-    g.fillStyle = fill(tall*.72, .7, .3); tongue(cx, base, tall*.72, 30, t*1.2, 1);
-    g.shadowBlur = 14*k; g.fillStyle = fill(tall*.4, 1, .85); tongue(cx, base+2, tall*.4, 16, t*1.5, 3);
+    const cx = w/2, base = h-8, tall = 70 + 62*level + 16*flare;
+    const fill = (top, a0, a1) => { const gr = g.createLinearGradient(0, base+15, 0, base-top); gr.addColorStop(0,"rgba(255,255,255,"+a0+")"); gr.addColorStop(1,"rgba(255,255,255,"+a1+")"); return gr; };
+    g.shadowColor = "rgba(255,255,255,.8)"; g.shadowBlur = (16 + 18*level + 18*flare)*k;
+    g.fillStyle = fill(tall, .22, .08); tongue(cx, base, tall, 28, t, 0);
+    g.fillStyle = fill(tall*.7, .3, .12); tongue(cx-14, base-1, tall*.62, 13, t*1.15, 2);
+    tongue(cx+15, base-1, tall*.54, 12, t*1.25, 4);
+    g.fillStyle = fill(tall*.72, .7, .3); tongue(cx, base, tall*.72, 18, t*1.2, 1);
+    g.shadowBlur = 10*k; g.fillStyle = fill(tall*.4, 1, .85); tongue(cx, base+1, tall*.4, 10, t*1.5, 3);
     g.shadowBlur = 0;
-    if (Math.random() < .08 + level*.25) spark(false);
+    if (Math.random() < .07 + level*.25) spark(false);
     for (let i=sparks.length-1;i>=0;i--){
       const p = sparks[i]; p.life -= dt*.8;
       if (p.life <= 0){ sparks.splice(i,1); continue; }
-      p.x += (p.vx + Math.sin(t*6+p.y/14)*22)*dt; p.y += p.vy*dt;
+      p.x += (p.vx + Math.sin(t*6+p.y/14)*20)*dt; p.y += p.vy*dt;
       g.fillStyle = "rgba(255,255,255,"+p.life+")"; g.beginPath(); g.arc(p.x,p.y,p.r,0,7); g.fill();
     }
   }
@@ -423,6 +574,8 @@ function show(tab){
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopMic(); else render(); });
+addEventListener("resize", renderStreak);
+if ("serviceWorker" in navigator && /^(https:|http:\/\/(localhost|127\.0\.0\.1))/.test(location.protocol+"//"+location.hostname)) navigator.serviceWorker.register("sw.js").catch(()=>{});
 setInterval(render, 60000);
 show("plan"); keyState(); render(); requestAnimationFrame(frame);
 })();
