@@ -207,13 +207,33 @@ function parseOne(raw){
     const w = r[0].toLowerCase(); pref = w === "утром" ? 8*60 : w === "вечером" ? 18*60 : 13*60; cut(r[0]);
   }
   let title = t.replace(/\s+/g," ").trim().replace(/^((и|а|потом|ещё|еще|сегодня|планирую|надо|нужно|добавь|хочу)(\s+|$))+/i,"");
+  if (!len && /туалет|умыт/i.test(title)) len = 5;
+  else if (!len && /душ/i.test(title)) len = 15;
+  else if (!len && /свидан/i.test(title)){ len = 120; if (start === null && pref === null) pref = 19*60; }
+  else if (!len && /завтрак/i.test(title)) len = 30;
+  else if (!len && /обед/i.test(title)) len = 45;
+  else if (!len && /ужин/i.test(title)) len = 75;
+  else if (!len && /уч[её]б/i.test(title)) len = 90;
   if (!len) len = /зал|трениров|спорт|проект|домашк|учить|монтаж|снять|код/i.test(title) ? 90 : /позвон|написать|оплат|ответить/i.test(title) ? 15 : /купить|магазин|уборк/i.test(title) ? 30 : 60;
+  title = clean(title);
   if (!title) return null;
   return {text:title[0].toUpperCase()+title.slice(1), len, wish: start !== null ? start : pref, fixed: start !== null};
 }
+/* разговорные слова, из которых дело не получается */
+const FILLER = new Set("вот короче ну э ээ эм эмм мм всё все так значит получается типа вообще смотри слушай да нет там тут это этот ладно окей ок блин собственно кстати ещё еще также тоже потом затем скажем допустим например просто прям прямо наверное пожалуй".split(" "));
+const LINKS = new Set("и а но или же то ли бы на в во с со к ко у о об по за из от до для при я мне меня мой что чтобы как когда если уже будет буду надо нужно хочу пойду".split(" "));
+const letters = w => w.toLowerCase().replace(/[^а-яёa-z0-9]/g,"");
+function clean(phrase){
+  const t = phrase.replace(/(как бы|в общем|в принципе|так сказать|грубо говоря|это самое|на сегодня|у меня)(?![а-яё])/gi," ")
+    .replace(/(^|[^а-яё])((мне|я)\s+)?(нужно|надо|хочу|планирую|собираюсь|должен|должна|запланируй|добавь|поставь)(?![а-яё])/gi,"$1 ")
+    .split(/\s+/).filter(w => letters(w) && !FILLER.has(letters(w)));
+  while (t.length && /^(и|а|но|мне|я|сегодня|буду)$/.test(letters(t[0]))) t.shift();
+  while (t.length && /^(и|а|но|или|на|в|с|к|по)$/.test(letters(t[t.length-1]))) t.pop();
+  return t.some(w => !LINKS.has(letters(w))) ? t.join(" ").replace(/[,.!?:;]+$/,"") : "";
+}
 function localCommand(text, items){
   const cmd = {done:[], remove:[], items:[], sleep:null, wake:null};
-  for (const raw of text.split(/[\n;.]+(?!\d)|,(?!\d)/).map(s=>s.trim()).filter(Boolean)){
+  for (const raw of text.split(/[\n;.!?]+(?!\d)|,(?!\d)|\s(?:а потом|потом|затем|и ещё|и еще|и также|и мне)(?=\s)/i).map(clean).filter(Boolean)){
     let r;
     if ((r = raw.match(/(ляг|лечь|лож|отбой|спать)[а-яё]*(?:.*?\s(?:в|во)\s+(\d{1,2})(?:[:.](\d\d))?)?/i))){
       if (r[2]){ let h = Number(r[2]) % 24; if (h >= 6 && h <= 11) h += 12; if (h === 12) h = 0; cmd.sleep = pad(h)+":"+(r[3]||"00"); continue; }
@@ -248,10 +268,12 @@ async function gem(parts, o){
       try {
         res = await fetch(API+model+":generateContent", {method:"POST", signal:ctl.signal,
           headers:{"Content-Type":"application/json","x-goog-api-key":getKey()}, body:JSON.stringify({contents:[{parts}], generationConfig:cfg})});
-      } catch(e){ throw {status:0}; } finally { clearTimeout(timer); }
+      } catch(e){ last = {status:0}; if (navigator.onLine === false) throw last; break; } finally { clearTimeout(timer); }
       if (res.ok){
         const data = await res.json();
-        return ((data.candidates && data.candidates[0] && data.candidates[0].content.parts) || []).filter(x => !x.thought).map(x => x.text || "").join("").trim();
+        const txt = ((data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || []).filter(x => !x.thought).map(x => x.text || "").join("").trim();
+        if (!o.json) return txt;
+        try { return JSON.parse(txt.replace(/^```(?:json)?/i,"").replace(/```$/,"").trim()); } catch(e){ last = {status:0}; break; }
       }
       last = {status:res.status};
       if (res.status === 400 && level) continue;
@@ -272,14 +294,15 @@ const RULES = [
 "5. Выполненные (done=true) дела не трогай. Раньше текущего времени ничего не ставь. Если пользователь назвал точное время, поставь его и fixed=true, иначе fixed=false.",
 "6. Если пользователь говорит, что что-то уже сделано, положи id этого дела в done. Если просит отменить, положи id в remove. Если меняет время сна или подъёма, верни sleep или wake в формате HH:MM, иначе null.",
 "7. Названия коротко, с заглавной буквы, без точки. Не выдумывай дела, которых нет в словах пользователя или в текущем плане. Каждое дело из текущего плана, которое не выполнено и не отменено, обязано быть в items.",
+"8. Речь разговорная. Сначала пойми смысл всей фразы, потом выдели из неё только настоящие действия. Вводные слова, паразиты, союзы и предлоги («вот», «короче», «ну», «да», «всё», «типа», «получается») никогда не становятся пунктами. Название это суть дела: «мне нужно сходить там на свидание» значит «Свидание».",
+"9. Оценивай реальность и выполнимость: ставь дела в разумное время суток и с правдоподобной длительностью (туалет 5 минут сразу, свидание вечером 90-150 минут), располагай по логике и срочности, а не по порядку слов. То, что не является делом или невыполнимо, не добавляй.",
 'Ответь только JSON: {"sleep":null,"wake":null,"done":[],"remove":[],"items":[{"id":"id старого дела или null","title":"","start":"HH:MM","duration_min":30,"fixed":false}]}'
 ].join("\n");
 async function geminiCommand(text, items, d){
   const b = bounds(d);
   const list = items.filter(i => !isMark(i)).map(i => ({id:i.id, title:i.text, start:fmt(i.m), duration_min:i.len, done:!!i.done, fixed:!!i.fixed}));
   const prompt = RULES+"\n\nСейчас "+fmt(nowMin())+". Подъём "+fmt(b.W)+", отбой "+fmt(b.S)+".\nТекущий план: "+JSON.stringify(list)+"\nСлова пользователя: "+JSON.stringify(text);
-  const raw = await gem([{text:prompt}], {json:true, level:"low"});
-  const p = JSON.parse(raw.replace(/^```(?:json)?/i,"").replace(/```$/,"").trim());
+  const p = await gem([{text:prompt}], {json:true, level:"low"});
   return {
     ai:true, sleep: isTime(p.sleep) ? p.sleep : null, wake: isTime(p.wake) ? p.wake : null,
     done: Array.isArray(p.done) ? p.done : [], remove: Array.isArray(p.remove) ? p.remove : [],
@@ -288,7 +311,7 @@ async function geminiCommand(text, items, d){
       if (wish !== null && wish < 240) wish += 1440;
       return {id: items.some(i => i.id === t.id) ? t.id : null, text:String(t.title||"").slice(0,200),
         len: Math.min(Math.max(Math.round(Number(t.duration_min)) || 30, 5), 720), wish, fixed: t.fixed === true};
-    }).filter(t => t.text)
+    }).filter(t => t.id || clean(t.text))
   };
 }
 
@@ -341,6 +364,7 @@ $("smart").onclick = async () => {
       try { cmd = await geminiCommand(text || "Перераспредели оставшийся день.", items, day()); }
       catch(e){ note.push(errText(e)+" Расставлено по простым правилам."); }
     }
+    else if (text) note.push("Ключ Gemini не введён, разобрано по простым правилам. Вставь его во вкладке «Анкета».");
     const r = apply(cmd || localCommand(text, items));
     if (r.moved) note.push("Отбой сдвинут на "+r.moved+".");
     if (r.lost.length) note.push("Не влезло: "+r.lost.join(", "));
