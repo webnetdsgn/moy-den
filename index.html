@@ -155,7 +155,7 @@ function saveDay(d){
 function place(frozen, pending, W, S){
   const from = Math.max(W, Math.ceil(nowMin()/5)*5);
   const busy = frozen.filter(i => i.len > 0).map(i => [i.m, i.m+i.len]);
-  const out = [], lost = [];
+  const out = [], lost = [], warns = [];
   const free = (a,len) => busy.every(([x,y]) => a+len <= x || a >= y);
   function gap(len, after){
     let t = Math.max(after, from);
@@ -168,15 +168,21 @@ function place(frozen, pending, W, S){
   }
   const put = (t,m,len,fixed) => { busy.push([m,m+len]); out.push({id:t.id || uid(), m, len, text:t.text, done:false, fixed}); };
   const exact = t => t.fixed && t.wish != null && t.wish >= from - 5;
-  for (const t of pending.filter(exact)) put(t, t.wish, t.len, true);
+  for (const t of pending.filter(exact)){
+    if (!free(t.wish, t.len)) warns.push("Накладка: «"+t.text+"» в "+fmt(t.wish)+" пересекается с другим делом.");
+    put(t, t.wish, t.len, true);
+  }
   for (const t of pending.filter(t => !exact(t))){
     let at = null, len = t.len;
     if (t.wish != null && t.wish >= from && t.wish+len <= S && free(t.wish,len)) at = t.wish;
     if (at === null && t.wish != null) at = gap(len, t.wish);
     while (at === null && len >= 5){ at = gap(len, from); if (at === null) len -= len > 30 ? 15 : 5; }
-    if (at === null) lost.push(t.text); else put(t, at, len, false);
+    if (at === null){ lost.push(t.text); continue; }
+    if (len < t.len) warns.push("«"+t.text+"»: влезло только "+len+" мин из "+t.len+".");
+    if (t.fixed && t.wish != null && t.wish < from-5) warns.push("«"+t.text+"»: "+fmt(t.wish)+" уже прошло, перенесено на "+fmt(at)+".");
+    put(t, at, len, false);
   }
-  return {items:out, lost};
+  return {items:out, lost, warns};
 }
 
 /* ---------- разбор фразы без ИИ ---------- */
@@ -291,7 +297,7 @@ const RULES = [
 "2. Если пользователь перечислил много мелких дел и ограничил время («план на час», «на 30 минут»), расставь их друг за другом внутри этого окна, каждому свои минуты, без пересечений. Окно начинается сейчас, если не сказано другое. Вместе дела не выходят за окно.",
 "3. Обычные длительности, если пользователь не назвал свои: завтрак 30 минут, обед 45, ужин 75 (самый долгий приём пищи), тренировка 60-90, учёба 90-120, душ 15, умыться 5, туалет 5, звонок 15, магазин 30-40, работа или проект 60-120. Названная пользователем длительность важнее.",
 "4. Время суток: завтрак в первый час после подъёма, обед между 12 и 15, ужин после 18. Тренировку не ставь сразу после еды, оставляй перерывы 10-15 минут между большими делами.",
-"5. Выполненные (done=true) дела не трогай. Раньше текущего времени ничего не ставь. Если пользователь назвал точное время, поставь его и fixed=true, иначе fixed=false.",
+"5. Выполненные (done=true) дела не трогай. Раньше текущего времени ничего не ставь, кроме одного случая: если пользователь сам назвал уже прошедшее время, верни его как есть с fixed=true, приложение перенесёт и предупредит. Если пользователь назвал точное время, поставь его и fixed=true, иначе fixed=false.",
 "6. Если пользователь говорит, что что-то уже сделано, положи id этого дела в done. Если просит отменить, положи id в remove. Если меняет время сна или подъёма, верни sleep или wake в формате HH:MM, иначе null.",
 "7. Названия коротко, с заглавной буквы, без точки. Не выдумывай дела, которых нет в словах пользователя или в текущем плане. Каждое дело из текущего плана, которое не выполнено и не отменено, обязано быть в items.",
 "8. Речь разговорная. Сначала пойми смысл всей фразы, потом выдели из неё только настоящие действия. Вводные слова, паразиты, союзы и предлоги («вот», «короче», «ну», «да», «всё», «типа», «получается») никогда не становятся пунктами. Название это суть дела: «мне нужно сходить там на свидание» значит «Свидание».",
@@ -313,6 +319,12 @@ async function geminiCommand(text, items, d){
         len: Math.min(Math.max(Math.round(Number(t.duration_min)) || 30, 5), 720), wish, fixed: t.fixed === true};
     }).filter(t => t.id || clean(t.text))
   };
+}
+
+/* изменил ли ответ Gemini хоть что-то в плане */
+function changes(cmd, items){
+  if (cmd.done.length || cmd.remove.length || cmd.sleep || cmd.wake) return true;
+  return cmd.items.some(t => { const old = items.find(i => i.id === t.id); return !old || (t.wish != null && t.wish !== old.m) || t.len !== old.len; });
 }
 
 /* ---------- главная кнопка ---------- */
@@ -347,7 +359,7 @@ function apply(cmd){
   const res = place(frozen, pending, W, S);
   d.items = frozen.concat(res.items);
   saveDay(d);
-  return {lost:res.lost, moved};
+  return {lost:res.lost, warns:res.warns, moved};
 }
 function say(text){ $("msg").textContent = text; }
 $("smart").onclick = async () => {
@@ -364,8 +376,14 @@ $("smart").onclick = async () => {
       try { cmd = await geminiCommand(text || "Перераспредели оставшийся день.", items, day()); }
       catch(e){ note.push(errText(e)+" Расставлено по простым правилам."); }
     }
-    else if (text) note.push("Ключ Gemini не введён, разобрано по простым правилам. Вставь его во вкладке «Анкета».");
-    const r = apply(cmd || localCommand(text, items));
+    if (cmd && text && !changes(cmd, items)){ cmd = null; note.push("Gemini не нашёл, что изменить. Разобрано по простым правилам."); }
+    else if (!getKey() && text) note.push("Ключ Gemini не введён, разобрано по простым правилам. Вставь его во вкладке «Анкета».");
+    if (!cmd){
+      cmd = localCommand(text, items);
+      if (text && !changes(cmd, items)){ say("Не получилось найти дело в этой фразе. Текст остался в поле, скажи иначе."); return; }
+    }
+    const r = apply(cmd);
+    note.push(...r.warns);
     if (r.moved) note.push("Отбой сдвинут на "+r.moved+".");
     if (r.lost.length) note.push("Не влезло: "+r.lost.join(", "));
     $("brain").value = r.lost.join(", ");
